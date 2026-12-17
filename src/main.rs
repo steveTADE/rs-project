@@ -1,129 +1,130 @@
-use clap::{Parser};
-use std::process::ExitCode;
+use std::{env, process::ExitCode};
+use arboard::Clipboard;
 use std::thread;
 use std::time::Duration;
-use std::io::{Stdout, StdoutLock, Write, stdout};
-use crossterm::event::{self, Event, KeyCode};
-use crossterm::terminal;
+const ASCII_WORD_ARR : [char; 100] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+'!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-', '.', '/', ':', ';', '<', '=', '>', '?', '@', '[', '\\', ']',
+'^', '_', '`', '{', '|', '}', '~', ' ', '\t', '\n', '\r', '\x0b', '\x0c'];
 
-const ALIVE      : &str           = "\x1b[37m██";
-const DEAD       : &str           = "\x1b[90m██";
-const ANT        : &str           = "\x1b[31m██";
-const SOFT_RESET : &str           = "\u{1b}[2J\u{1b}[3J";
-const HIDE_CURSOR: &str           = "\u{1b}[?25l";
-const SHOW_CURSOR: &str           = "\u{1b}[?25h";
-const CURSOR_HOME: &str           = "\x1b[H";
-const DIRECTION  : [[i32; 2]; 4]  = [[0, 1], [1, 0], [0, -1], [-1, 0]]; // up, right, down, left
-const MAX_DIRECTION_INDEX : usize = 3;
+const ARROW_INSTRUCTIONS : [char; 3] = ['|', '<', '>'];
 
-#[derive(Parser, Debug)]
-#[command(about = "Langton's Ant simulation\n\x1b[31mred\x1b[37m dot is the ant")]
-struct Args {
-    /// Refresh time between frames in milliseconds
-    #[arg(short, long, default_value_t = 35)]
-    refresh_time: u64,
-    /// Determines the grid size , pretty self explanatory
-    #[arg(short, long, default_value_t = 25)]
-    grid_size: i32,
-    /// If the ant can warp across the screen or just die when it hits the walls of the grid
-    #[arg(short, long, default_value_t = false)]
-    warp: bool,
-}
-
-fn get_current_direction (grid : &Vec<bool>, ant_index : usize, mut  direction_index : usize) -> usize{
-    if !grid[ant_index] {
-        direction_index += 1;
+const ERROR_MSG : &str = "\x1b[1;31merror\x1b[0m : ";
+/*
+receives arg, return output as clipboard or paste it to terminal
+instructions
+    - get input
+        checks what it is (done)
+            if too long / null / not english
+                return error to user then exitcode
+            if arrows
+                destruct to eng
+            if english
+                construct to arrows
+    - get output from functions
+    - construct the output to a single string
+    - somehow put string into the clipboard universally
+        - works
+            - report to user its alrdy in their clipboard and exit program
+        - if fail
+            - report then paste it into the terminal
+*/
+fn main () -> ExitCode{
+    let translate_words : Vec<char> = env::args()
+    .skip(1)// this skips the command itself
+    .collect::<Vec<String>>()
+    .join(" ")
+    .chars()
+    .collect();
+    let actual_output : String;
+    let mut clippy = Clipboard::new().unwrap();
+    if translate_words == []{ // check for null
+        println!("{}null input", ERROR_MSG);
+        return ExitCode::FAILURE
     }
-    else {
-        if direction_index == 0{
-            direction_index = MAX_DIRECTION_INDEX;
-        }
-        else {
-            direction_index -= 1;
-        }
+    else if translate_words.iter().all(|w| ARROW_INSTRUCTIONS.contains(&w)){ // checks for ONLY arrows instructions
+        //translate to english
+        actual_output = destruct_to_eng(translate_words);
     }
-
-    if direction_index > MAX_DIRECTION_INDEX{
-        direction_index = 0;
+    else if translate_words.iter().all(|w| ASCII_WORD_ARR.contains(&w)){
+        //translate to arrows
+        actual_output = construct_to_arrow(translate_words);
     }
-    direction_index
-}
-
-fn display (grid : &Vec<bool>, grid_size : i32, ant_index : usize, mut buffer : String) -> String {
-    //buffer.push_str(SOFT_RESET); // make terminal flicker at 1-10ms
-    buffer.push_str(CURSOR_HOME);
-    let mut counter:i32 = 0;
-    for (index, &cell) in grid.iter().enumerate(){
-        if  index == ant_index {
-            buffer.push_str(ANT);
-        }
-        else if cell {
-            buffer.push_str(ALIVE);
-        } 
-        else {
-            buffer.push_str(DEAD);
-        }
-
-        counter += 1;
-        if counter == grid_size {
-            buffer.push('\n');
-            counter = 0;
-        }
+    else {// if gibbrish
+        println!("{}not eng (im american, ts gibbrish to me)", ERROR_MSG);
+        return ExitCode::FAILURE
     }
-
-    buffer
-}
-
-fn main () -> ExitCode {
-    let stdout             : Stdout         = stdout();
-    let mut lock           : StdoutLock<'_> = stdout.lock();
-    let args               : Args           = Args  ::parse();
-    let refresh_time       : u64            = args.refresh_time;
-    let grid_size          : i32            = args.grid_size;
-    let grid_size_flattened: usize          = (grid_size * grid_size) as usize;
-    let mut grid           : Vec<bool>      = vec![false; grid_size_flattened]; // initialize the entire grid with false
-    let mut ant_x          : i32            = grid_size/2;  // spawn ant in the middle of the grid
-    let mut ant_y          : i32            = grid_size/2; // spawn ant in the middle of the grid
-    let mut ant_index      : usize          = (ant_y * grid_size + ant_x) as usize;
-    let mut direction_index: usize          = 0; // start pointing up
-    let ant_warp           : bool           = args.warp; //don't warp it on default
-    let mut buffer         : String         = String::with_capacity(grid_size_flattened * 11); // rough capacity guess
-
-    write!(lock, "{}{}", SOFT_RESET, HIDE_CURSOR).unwrap();
-    loop {
-        buffer.clear();
-        direction_index = get_current_direction(&grid, ant_index, direction_index);
-        ant_x          += DIRECTION[direction_index][0];
-        ant_y          += DIRECTION[direction_index][1];
-
-        if ant_x < 0 || ant_x >= grid_size || ant_y < 0 || ant_y >= grid_size {
-            if !ant_warp {
-                // exit loop and end the job cause the ant is dead
-                write!(lock, "ant is dead end j*b{}", SHOW_CURSOR).unwrap();
-                break;
-            }
-            else {
-                ant_x = (ant_x + grid_size) % grid_size;
-                ant_y = (ant_y + grid_size) % grid_size;
-            }
-        }
-
-        ant_index       = (ant_y * grid_size + ant_x) as usize;
-        grid[ant_index] = !grid[ant_index];
-        buffer = display(&grid, grid_size, ant_index, buffer);
-        write!(lock, "{}", buffer).unwrap();
-        lock.flush().unwrap();
-        thread::sleep(Duration::from_millis(refresh_time));
-        terminal::enable_raw_mode().unwrap();
-        let condition = event::poll(Duration::from_millis(refresh_time)).unwrap();
-        if  condition && let Event::Key(key_event) = event::read().unwrap(){
-            if key_event.code == KeyCode::Char('q') {
-                break;
-            }
-        }
-        terminal::disable_raw_mode().unwrap();
-    }
-
-    lock.flush().unwrap(); // just to be sure
+    // this can only happen if input not (not eng or null)
+    clippy.set_text(format!("\"{}\"", actual_output)).unwrap(); // output
+    thread::sleep(Duration::from_millis(1)); // give clipboard managers time to read it
+    println!("check clipboard , if not there use this \"{}\"", actual_output);
     ExitCode::SUCCESS
+}
+
+/*
+input arrows, output english
+instructions
+    - read input
+    - split it with every | it has to every individual strings
+    - reverse binary search with string instruction
+        works
+            put it into an output array
+        fails
+            return immediately with error
+*/
+fn destruct_to_eng(translate_this : Vec<char>) -> String{
+    for chr in translate_this{
+
+    }
+    " ".to_string()
+}
+
+fn reverse_binary_search(){
+    
+}
+
+/*
+input english, output arrows
+instructions
+    - read input
+    - use binary saerch, get string
+    - construct arrow strings to an output
+    - return output
+*/
+fn construct_to_arrow(translate_this : Vec<char>) -> String {
+    let mut pointer: usize = 0;
+    let mut constructed_string: String = String::new();
+    //println!("{:?}", translate_this);
+    for chr in translate_this{
+        pointer = binary_search(pointer, chr, &mut constructed_string);
+        //println!("{}, {}, {}",chr, pointer, constructed_string);
+    }
+    return constructed_string;
+
+}
+
+fn binary_search (last_index : usize, target : char, buffer : &mut String) -> usize{
+    let mut left:usize  = 0;
+    let mut right:usize = 99;
+    let mut pointer_index: usize = last_index;
+    let target_index = ASCII_WORD_ARR.iter().position(|&ch| ch == target).unwrap();
+    //print!("{}",target_index);
+    while left < right{
+        //print!(" {}", pointer_index);
+        if pointer_index == target_index{
+            buffer.push(ARROW_INSTRUCTIONS[0]);
+            break;
+        }
+        else if pointer_index > target_index{
+            buffer.push(ARROW_INSTRUCTIONS[1]);
+            right = pointer_index;
+        }
+        else{
+            buffer.push(ARROW_INSTRUCTIONS[2]);
+            left = pointer_index;
+        }
+        pointer_index = left + (right - left) / 2;
+    }
+    return pointer_index
 }

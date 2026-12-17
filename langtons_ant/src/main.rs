@@ -34,14 +34,12 @@ fn get_current_direction (grid : &Vec<bool>, ant_index : usize, mut  direction_i
     if !grid[ant_index] {
         direction_index += 1;
     }
+    else if direction_index == 0 {
+        direction_index = MAX_DIRECTION_INDEX;
+    }
     else {
-        if direction_index == 0{
-            direction_index = MAX_DIRECTION_INDEX;
-        }
-        else {
             direction_index -= 1;
         }
-    }
 
     if direction_index > MAX_DIRECTION_INDEX{
         direction_index = 0;
@@ -63,7 +61,6 @@ fn display (grid : &Vec<bool>, grid_size : i32, ant_index : usize, mut buffer : 
         else {
             buffer.push_str(DEAD);
         }
-
         counter += 1;
         if counter == grid_size {
             buffer.push('\n');
