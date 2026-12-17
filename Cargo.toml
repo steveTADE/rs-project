@@ -22,7 +22,7 @@ target-dir = "/output"
 
 [workspace]
 resolver = "3"
-members = ["cyclic_cellular_automaton","game_of_life","langtons_ant", "notify-me", "pipes", "random_shi", "sorting_algorithms", "text_editor"]
+members = ["cyclic_cellular_automaton","game_of_life","langtons_ant", "notify-me", "pipes", "random_shi", "sorting_algorithms", "text_editor", "translator"]
 
 [dependencies]
 arboard = "3.7.0"

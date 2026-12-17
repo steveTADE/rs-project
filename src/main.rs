@@ -1,3 +1,6 @@
+use core::ascii;
+use std::process::exit;
+use std::ptr::null;
 use std::{env, process::ExitCode};
 use arboard::Clipboard;
 use std::thread;
@@ -46,6 +49,10 @@ fn main () -> ExitCode{
     else if translate_words.iter().all(|w| ARROW_INSTRUCTIONS.contains(&w)){ // checks for ONLY arrows instructions
         //translate to english
         actual_output = destruct_to_eng(translate_words);
+        if actual_output == ' '.to_string(){
+            println!("{} translator failed", ERROR_MSG);
+            return ExitCode::FAILURE
+        }
     }
     else if translate_words.iter().all(|w| ASCII_WORD_ARR.contains(&w)){
         //translate to arrows
@@ -74,14 +81,30 @@ instructions
             return immediately with error
 */
 fn destruct_to_eng(translate_this : Vec<char>) -> String{
+    let mut pointer: usize             = 0;
+    let mut constructed_string: String = String::new();
+    let mut left :usize                = 0;
+    let mut right:usize                = 100;
+
     for chr in translate_this{
-
+        if left > right { // this should NOT happen unless the user enter something wrong
+            return ' '.to_string()
+        }
+        if chr == ARROW_INSTRUCTIONS[0]{// reset + mark this down
+            constructed_string.push(ASCII_WORD_ARR[pointer]);
+            left  = 0;
+            right = 100;
+            continue;
+        }
+        else if chr == ARROW_INSTRUCTIONS[1]{
+            right = pointer;
+        }
+        else {
+            left = pointer;
+        }
+        pointer = left + (right - left) / 2;
     }
-    " ".to_string()
-}
-
-fn reverse_binary_search(){
-    
+    return constructed_string;
 }
 
 /*
@@ -106,7 +129,7 @@ fn construct_to_arrow(translate_this : Vec<char>) -> String {
 
 fn binary_search (last_index : usize, target : char, buffer : &mut String) -> usize{
     let mut left:usize  = 0;
-    let mut right:usize = 99;
+    let mut right:usize = 100;
     let mut pointer_index: usize = last_index;
     let target_index = ASCII_WORD_ARR.iter().position(|&ch| ch == target).unwrap();
     //print!("{}",target_index);
