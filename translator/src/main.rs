@@ -1,7 +1,4 @@
-use std::{env,
-    process::ExitCode,
-    thread,
-    time::Duration};
+use std::{env, fs, path::{Path, PathBuf}, process::ExitCode, thread, time::Duration};
 use arboard::Clipboard;
 const ASCII_WORD_ARR : [char; 100] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
@@ -12,7 +9,8 @@ const ARROW_INSTRUCTIONS : [char; 3] = ['|', '<', '>'];
 const ERROR_MSG : &str = "\x1b[1;31merror\x1b[0m : ";
 const HELP_MSG : &str ="
 simple nameless translator
-    - enter eng, output arrow instructions
+    - enter file dir, output translated file
+    - enter eng, output arrow instructions 
     - enter arrow instructions, output eng
     - this process is automatic, just input and you get output
 \x1b[0;33mwarning\x1b[0m:
@@ -23,7 +21,18 @@ simple nameless translator
         - non-eng (中文, 漢字, etc you get the idea)
         - broken arrow instructions (you get gibberish)
 ";
-//TODO make this able to read files and output a translated file
+enum InputKind {
+    Arrows,
+    English,
+    Invalid,
+}
+fn translated_path(input: &Path) -> PathBuf {
+    let stem = input.file_stem().unwrap().to_string_lossy();
+    input.with_file_name(match input.extension() {
+        Some(ext) => format!("{stem}_translated.{}", ext.to_string_lossy()),
+        None      => format!("{stem}_translated"),
+    })
+}
 /*
 receives arg, return output as clipboard or paste it to terminal
 instructions
@@ -54,44 +63,68 @@ fn main () -> ExitCode{
             return ExitCode::FAILURE
         }
     };
-    let translate_words : Vec<char> = args.join(" ")
-    .chars()
-    .collect();
-    let actual_output : String;
-    let tmp : String = translate_words.iter().collect(); // checks for flags
-    if tmp == "-h" || tmp == "--help"{
-        println!("{}", HELP_MSG);
-        return ExitCode::SUCCESS
-    }
-    // only initializes if user actually uses the translator
-    if translate_words.is_empty(){ // check for null
+    let input = args.join(" ");
+    if input.is_empty() {
         println!("{}null input", ERROR_MSG);
         return ExitCode::FAILURE
     }
-    let mut clippy = Clipboard::new().unwrap(); 
-    if translate_words.iter().all(|w| ARROW_INSTRUCTIONS.contains(&w)){ // checks for ONLY arrows instructions
-        //translate to english
-        actual_output = destruct_to_eng(translate_words);
-        //if actual_output == '�'.to_string(){
-        //    println!("{} translator failed", ERROR_MSG);
-        //    return ExitCode::FAILURE
-        //}
+    else if input == "-h" || input == "--help" {
+        println!("{}", HELP_MSG);
+        return ExitCode::SUCCESS
     }
-    else if translate_words.iter().all(|w| ASCII_WORD_ARR.contains(&w)){
-        //translate to arrows
-        actual_output = construct_to_arrow(translate_words);
+
+    let (translation_input, output_path) = if Path::new(&input).is_file() {
+        let output_path = translated_path(Path::new(&input));
+        let contents = match fs::read_to_string(&input) {
+            Ok(contents) => contents,
+            Err(error) => {
+                println!("{}could not read input file: {}", ERROR_MSG, error);
+                return ExitCode::FAILURE
+            }
+        };
+        (contents, Some(output_path))
+    } else {
+        (input, None)
+    };
+
+    let translation_words: Vec<char> = translation_input.chars().collect();
+    let actual_output = match classify(&translation_input) {
+        InputKind::Arrows => destruct_to_eng(translation_words),
+        InputKind::English => construct_to_arrow(translation_words),
+        InputKind::Invalid => {
+            println!("{}not eng (im american, ts gibberish to me)", ERROR_MSG);
+            return ExitCode::FAILURE
+        }
+    };
+    let mut clippy = Clipboard::new().unwrap();
+    let output : String;
+    if let Some(output_path) = output_path {
+        if let Err(error) = fs::write(&output_path, actual_output) {
+            println!("{}could not write output file: {error}", ERROR_MSG);
+            return ExitCode::FAILURE
+        }
+        output = String::from(output_path.to_string_lossy());
+        println!("translated file saved to {}", output_path.display());
     }
-    else {// if gibberish
-        println!("{}not eng (im american, ts gibberish to me)", ERROR_MSG);
-        return ExitCode::FAILURE
+    else {
+        // this only happens if it didn't fail or user didn't enter file
+        output = format!("\"{}\"", actual_output); // output
+        println!("check clipboard , if not there use this \"{}\"", actual_output);
     }
-    // this can only happen if input not (not eng or null)
-    clippy.set_text(format!("\"{}\"", actual_output)).unwrap(); // output
-    thread::sleep(Duration::from_micros(1)); // give clipboard managers time to read it
-    println!("check clipboard , if not there use this \"{}\"", actual_output);
+    clippy.set_text(output).unwrap();
+    thread::sleep(Duration::from_millis(1)); // give clipboard managers time to read it
     ExitCode::SUCCESS
 }
 
+fn classify(input: &str) -> InputKind {
+    if input.chars().all(|ch| ARROW_INSTRUCTIONS.contains(&ch)) {
+        InputKind::Arrows
+    } else if input.chars().all(|ch| ASCII_WORD_ARR.contains(&ch)) {
+        InputKind::English
+    } else {
+        InputKind::Invalid
+    }
+}
 /*
 input arrows, output english
 instructions
@@ -130,7 +163,6 @@ fn destruct_to_eng(translate_this : Vec<char>) -> String{ //somehow this is simp
     }
     return constructed_string;
 }
-
 /*
 input english, output arrows
 instructions
