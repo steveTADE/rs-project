@@ -125,7 +125,6 @@ fn main(){
         if prev_grid == grid{ //compare to see if they are the same
             break;
         }
-        //TODO: add a check if the game stop (pull it straight from java ver)
     }
     print!("{}{}j*b ended{}", SOFT_RESET, CURSOR_HOME, SHOW_CURSOR);
 }

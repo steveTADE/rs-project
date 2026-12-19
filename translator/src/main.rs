@@ -1,19 +1,23 @@
-use core::ascii;
-use std::process::exit;
-use std::ptr::null;
-use std::{env, process::ExitCode};
+use std::{env,
+    process::ExitCode,
+    thread,
+    time::Duration};
 use arboard::Clipboard;
-use std::thread;
-use std::time::Duration;
 const ASCII_WORD_ARR : [char; 100] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
 '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-', '.', '/', ':', ';', '<', '=', '>', '?', '@', '[', '\\', ']',
 '^', '_', '`', '{', '|', '}', '~', ' ', '\t', '\n', '\r', '\x0b', '\x0c'];
-
 const ARROW_INSTRUCTIONS : [char; 3] = ['|', '<', '>'];
-
 const ERROR_MSG : &str = "\x1b[1;31merror\x1b[0m : ";
+const HELP_MSG : &str ="
+this is a translator, i haven't given this a name yet but its very simple
+enter eng, output arrow instructions
+enter arrow instructions, output eng
+only english and arrows (everything else it will reject)
+the translator will automatically pick whether to construct to arrow or destruct to eng
+";
+//TODO make this able to read files and output a translated file
 /*
 receives arg, return output as clipboard or paste it to terminal
 instructions
@@ -42,6 +46,11 @@ fn main () -> ExitCode{
     .collect();
     let actual_output : String;
     let mut clippy = Clipboard::new().unwrap();
+    let tmp : String = translate_words.iter().collect();
+    if tmp == "-h" || tmp == "--help"{
+        println!("{}", HELP_MSG);
+        return ExitCode::SUCCESS
+    }
     if translate_words == []{ // check for null
         println!("{}null input", ERROR_MSG);
         return ExitCode::FAILURE
@@ -53,6 +62,7 @@ fn main () -> ExitCode{
             println!("{} translator failed", ERROR_MSG);
             return ExitCode::FAILURE
         }
+        
     }
     else if translate_words.iter().all(|w| ASCII_WORD_ARR.contains(&w)){
         //translate to arrows
@@ -64,7 +74,7 @@ fn main () -> ExitCode{
     }
     // this can only happen if input not (not eng or null)
     clippy.set_text(format!("\"{}\"", actual_output)).unwrap(); // output
-    thread::sleep(Duration::from_millis(1)); // give clipboard managers time to read it
+    thread::sleep(Duration::from_micros(1)); // give clipboard managers time to read it
     println!("check clipboard , if not there use this \"{}\"", actual_output);
     ExitCode::SUCCESS
 }
@@ -80,14 +90,14 @@ instructions
         fails
             return immediately with error
 */
-fn destruct_to_eng(translate_this : Vec<char>) -> String{
+fn destruct_to_eng(translate_this : Vec<char>) -> String{ //somehow this is simpler than construct to arrow
     let mut pointer: usize             = 0;
     let mut constructed_string: String = String::new();
     let mut left :usize                = 0;
     let mut right:usize                = 100;
 
     for chr in translate_this{
-        if left > right { // this should NOT happen unless the user enter something wrong
+        if left > right { // this should NEVER happen unless the user did something RLLY crazy
             return ' '.to_string()
         }
         if chr == ARROW_INSTRUCTIONS[0]{// reset + mark this down
@@ -116,38 +126,32 @@ instructions
     - return output
 */
 fn construct_to_arrow(translate_this : Vec<char>) -> String {
-    let mut pointer: usize = 0;
+    let mut left:usize;
+    let mut right:usize;
     let mut constructed_string: String = String::new();
+    let mut pointer_index: usize       = 0;
     //println!("{:?}", translate_this);
     for chr in translate_this{
-        pointer = binary_search(pointer, chr, &mut constructed_string);
-        //println!("{}, {}, {}",chr, pointer, constructed_string);
+        left  = 0;
+        right = 100;
+        //println!("{}, {}, {}",chr, pointer_index, constructed_string);
+        while left < right{
+            let target_index = ASCII_WORD_ARR.iter().position(|&ch| ch == chr).unwrap();
+            //print!(" {}", pointer_index);
+            if pointer_index == target_index{
+                constructed_string.push(ARROW_INSTRUCTIONS[0]);
+                break;
+            }
+            else if pointer_index > target_index{
+                constructed_string.push(ARROW_INSTRUCTIONS[1]);
+                right = pointer_index;
+            }
+            else{
+                constructed_string.push(ARROW_INSTRUCTIONS[2]);
+                left = pointer_index;
+            }
+            pointer_index = left + (right - left) / 2;
+        }
     }
-    return constructed_string;
-
-}
-
-fn binary_search (last_index : usize, target : char, buffer : &mut String) -> usize{
-    let mut left:usize  = 0;
-    let mut right:usize = 100;
-    let mut pointer_index: usize = last_index;
-    let target_index = ASCII_WORD_ARR.iter().position(|&ch| ch == target).unwrap();
-    //print!("{}",target_index);
-    while left < right{
-        //print!(" {}", pointer_index);
-        if pointer_index == target_index{
-            buffer.push(ARROW_INSTRUCTIONS[0]);
-            break;
-        }
-        else if pointer_index > target_index{
-            buffer.push(ARROW_INSTRUCTIONS[1]);
-            right = pointer_index;
-        }
-        else{
-            buffer.push(ARROW_INSTRUCTIONS[2]);
-            left = pointer_index;
-        }
-        pointer_index = left + (right - left) / 2;
-    }
-    return pointer_index
+    return constructed_string; 
 }
