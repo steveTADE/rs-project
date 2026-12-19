@@ -11,11 +11,17 @@ const ASCII_WORD_ARR : [char; 100] = ['0', '1', '2', '3', '4', '5', '6', '7', '8
 const ARROW_INSTRUCTIONS : [char; 3] = ['|', '<', '>'];
 const ERROR_MSG : &str = "\x1b[1;31merror\x1b[0m : ";
 const HELP_MSG : &str ="
-this is a translator, i haven't given this a name yet but its very simple
-enter eng, output arrow instructions
-enter arrow instructions, output eng
-only english and arrows (everything else it will reject)
-the translator will automatically pick whether to construct to arrow or destruct to eng
+simple nameless translator
+    - enter eng, output arrow instructions
+    - enter arrow instructions, output eng
+    - this process is automatic, just input and you get output
+\x1b[0;33mwarning\x1b[0m:
+    - translate arrow instructions at any point other than the start it will output gibberish
+    - only english or arrows
+    will \x1b[1;31mfail\x1b[0m at:
+        - non-utf8 char
+        - non-eng (中文, 漢字, etc you get the idea)
+        - broken arrow instructions (you get gibberish)
 ";
 //TODO make this able to read files and output a translated file
 /*
@@ -38,27 +44,35 @@ instructions
             - report then paste it into the terminal
 */
 fn main () -> ExitCode{
-    let translate_words : Vec<char> = env::args()
+    let args: Vec<String> = match env::args_os()
     .skip(1)// this skips the command itself
-    .collect::<Vec<String>>()
-    .join(" ")
+    .map(|arg| arg.into_string())
+    .collect::<Result<Vec<_>, _>>(){
+        Ok(args) => args,
+        Err(_) => {
+            println!("{}non-UTF-8 characters", ERROR_MSG);
+            return ExitCode::FAILURE
+        }
+    };
+    let translate_words : Vec<char> = args.join(" ")
     .chars()
     .collect();
     let actual_output : String;
-    let mut clippy = Clipboard::new().unwrap();
-    let tmp : String = translate_words.iter().collect();
+    let tmp : String = translate_words.iter().collect(); // checks for flags
     if tmp == "-h" || tmp == "--help"{
         println!("{}", HELP_MSG);
         return ExitCode::SUCCESS
     }
-    if translate_words == []{ // check for null
+    // only initializes if user actually uses the translator
+    let mut clippy = Clipboard::new().unwrap(); 
+    if translate_words.is_empty(){ // check for null
         println!("{}null input", ERROR_MSG);
         return ExitCode::FAILURE
     }
     else if translate_words.iter().all(|w| ARROW_INSTRUCTIONS.contains(&w)){ // checks for ONLY arrows instructions
         //translate to english
         actual_output = destruct_to_eng(translate_words);
-        if actual_output == ' '.to_string(){
+        if actual_output == '�'.to_string(){
             println!("{} translator failed", ERROR_MSG);
             return ExitCode::FAILURE
         }
@@ -68,8 +82,8 @@ fn main () -> ExitCode{
         //translate to arrows
         actual_output = construct_to_arrow(translate_words);
     }
-    else {// if gibbrish
-        println!("{}not eng (im american, ts gibbrish to me)", ERROR_MSG);
+    else {// if gibberish
+        println!("{}not eng (im american, ts gibberish to me)", ERROR_MSG);
         return ExitCode::FAILURE
     }
     // this can only happen if input not (not eng or null)
@@ -97,8 +111,9 @@ fn destruct_to_eng(translate_this : Vec<char>) -> String{ //somehow this is simp
     let mut right:usize                = 100;
 
     for chr in translate_this{
+        //DEAD CODE literally will never happen i made this to just be sure
         if left > right { // this should NEVER happen unless the user did something RLLY crazy
-            return ' '.to_string()
+            return '�'.to_string()
         }
         if chr == ARROW_INSTRUCTIONS[0]{// reset + mark this down
             constructed_string.push(ASCII_WORD_ARR[pointer]);
