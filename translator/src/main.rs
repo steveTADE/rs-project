@@ -64,19 +64,18 @@ fn main () -> ExitCode{
         return ExitCode::SUCCESS
     }
     // only initializes if user actually uses the translator
-    let mut clippy = Clipboard::new().unwrap(); 
     if translate_words.is_empty(){ // check for null
         println!("{}null input", ERROR_MSG);
         return ExitCode::FAILURE
     }
-    else if translate_words.iter().all(|w| ARROW_INSTRUCTIONS.contains(&w)){ // checks for ONLY arrows instructions
+    let mut clippy = Clipboard::new().unwrap(); 
+    if translate_words.iter().all(|w| ARROW_INSTRUCTIONS.contains(&w)){ // checks for ONLY arrows instructions
         //translate to english
         actual_output = destruct_to_eng(translate_words);
-        if actual_output == '�'.to_string(){
-            println!("{} translator failed", ERROR_MSG);
-            return ExitCode::FAILURE
-        }
-        
+        //if actual_output == '�'.to_string(){
+        //    println!("{} translator failed", ERROR_MSG);
+        //    return ExitCode::FAILURE
+        //}
     }
     else if translate_words.iter().all(|w| ASCII_WORD_ARR.contains(&w)){
         //translate to arrows
@@ -111,10 +110,10 @@ fn destruct_to_eng(translate_this : Vec<char>) -> String{ //somehow this is simp
     let mut right:usize                = 100;
 
     for chr in translate_this{
-        //DEAD CODE literally will never happen i made this to just be sure
-        if left > right { // this should NEVER happen unless the user did something RLLY crazy
-            return '�'.to_string()
-        }
+        //this will never be triggered so just ignore it
+        //if left > right { // this should NEVER happen unless the user did something RLLY crazy
+        //    return '�'.to_string()
+        //}
         if chr == ARROW_INSTRUCTIONS[0]{// reset + mark this down
             constructed_string.push(ASCII_WORD_ARR[pointer]);
             left  = 0;
